@@ -1,0 +1,19 @@
+# Hybrid RAG chunking configuration (Module 2).
+# The chunking engine reads this file by default; all values are optional.
+chunking:
+  # Target size of a retrieval chunk and overlap between neighbouring chunks.
+  chunk_size: 400
+  overlap: 60
+
+  # Chunks below this token count are merged into a neighbour.
+  min_chunk_tokens: 50
+
+  # Optional parent-child mode: embed small children, pass parents to the LLM.
+  use_parent_child: false
+  parent_chunk_size: 800
+  parent_overlap: 0
+  child_chunk_size: 200
+  child_overlap: 40
+
+  # Separator used in the embedding breadcrumb, e.g. "Chapter 2 > 2.3 Indexing".
+  breadcrumb_separator: " > "
