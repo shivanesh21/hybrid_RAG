@@ -23,6 +23,10 @@ dependencies = [
     "httpx>=0.27,<1",
     "nltk>=3.8,<4",
     "PyYAML>=6.0,<7",
+    "qdrant-client>=1.12,<2",
+    "fastembed>=0.4,<1",
+    "sentence-transformers>=3.0,<6",
+    "psycopg[binary]>=3.2,<4",
 ]
 
 [project.optional-dependencies]
@@ -38,6 +42,7 @@ dev = [
 [project.scripts]
 hybrid-rag-ingest = "hybrid_rag.cli:main"
 hybrid-rag-chunk = "hybrid_rag.chunk_cli:main"
+hybrid-rag-index = "hybrid_rag.index_cli:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/hybrid_rag"]

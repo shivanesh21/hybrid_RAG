@@ -1,5 +1,7 @@
-# Hybrid RAG chunking configuration (Module 2).
-# The chunking engine reads this file by default; all values are optional.
+# Hybrid RAG configuration.
+# Chunking settings are read by Module 2; embedding and indexing settings are
+# read by Module 3. Environment variables override values in this file.
+
 chunking:
   # Target size of a retrieval chunk and overlap between neighbouring chunks.
   chunk_size: 400
@@ -17,3 +19,35 @@ chunking:
 
   # Separator used in the embedding breadcrumb, e.g. "Chapter 2 > 2.3 Indexing".
   breadcrumb_separator: " > "
+
+embedding:
+  # Dense and sparse models are loaded lazily and shared per process.
+  dense_model_name: BAAI/bge-base-en-v1.5
+  sparse_model_name: Qdrant/bm25
+
+  # "auto" selects CUDA when available, otherwise CPU.
+  device: auto
+
+  # 32-64 is the recommended range for BGE. The query prefix is applied only
+  # to search queries, never to indexed document chunks.
+  dense_batch_size: 32
+  sparse_batch_size: 64
+
+indexing:
+  # Qdrant collection with named dense and sparse vectors.
+  qdrant_url: http://localhost:6333
+  collection_name: docs
+  dense_vector_name: dense
+  sparse_vector_name: bm25
+  vector_size: 768
+
+  # Points per Qdrant upsert and retry policy for transient failures.
+  index_batch_size: 64
+  max_attempts: 5
+  retry_base_delay: 0.5
+  retry_max_delay: 8.0
+
+  # Use "memory" for local experiments without PostgreSQL. PostgreSQL is the
+  # durable default; configure its DSN through HYBRID_RAG_INDEX_POSTGRES_DSN
+  # or the .env file rather than committing credentials here.
+  state_backend: postgres

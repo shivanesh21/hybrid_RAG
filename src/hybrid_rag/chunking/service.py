@@ -9,6 +9,7 @@ lines.  The heading breadcrumb is prepended to :attr:`Chunk.embed_text`.
 from __future__ import annotations
 
 import re
+import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import Any, Literal
@@ -498,8 +499,17 @@ class _Emitter:
             metadata["parent_chunk_index"] = parent_index
         self._add_part_metadata(metadata, plan)
 
+        # Qdrant point IDs must be UUIDs or unsigned integers.  A deterministic
+        # UUID keeps re-ingestion idempotent and can be used directly as the
+        # point ID in Module 3.
+        chunk_id = str(
+            uuid.uuid5(
+                uuid.NAMESPACE_URL,
+                f"hybrid-rag:chunk:{self.doc_id}:{role}:{index}",
+            )
+        )
         chunk = Chunk(
-            chunk_id=f"{self.doc_id}-{role}-{index:05d}",
+            chunk_id=chunk_id,
             doc_id=self.doc_id,
             doc_title=self.doc_title,
             page_start=min(pages),

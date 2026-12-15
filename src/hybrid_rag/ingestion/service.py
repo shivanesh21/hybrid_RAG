@@ -47,12 +47,31 @@ class IngestionService:
         self.validator = FileValidator(self.settings)
         self.fetcher = fetcher or URLFetcher(self.settings)
 
-    def ingest(self, source: str | Path) -> IngestionResult:
-        """Ingest a path or URL, detected from the string prefix."""
+    def ingest(
+        self,
+        source: str | Path,
+        *,
+        declared_mime_type: str | None = None,
+        deduplicate: bool = True,
+    ) -> IngestionResult:
+        """Ingest a path or URL, detected from the string prefix.
+
+        ``deduplicate=False`` allows the content to be parsed again even when
+        the registry already contains its SHA-256.  The indexing pipeline uses
+        this so it can detect changed content itself and re-embed a document.
+        """
 
         if isinstance(source, str) and _URL_RE.match(source):
-            return self.ingest_url(source)
-        return self.ingest_path(source)
+            return self.ingest_url(
+                source,
+                declared_mime_type=declared_mime_type,
+                deduplicate=deduplicate,
+            )
+        return self.ingest_path(
+            source,
+            declared_mime_type=declared_mime_type,
+            deduplicate=deduplicate,
+        )
 
     def ingest_path(
         self,
@@ -60,12 +79,14 @@ class IngestionService:
         *,
         declared_mime_type: str | None = None,
         source_name: str | None = None,
+        deduplicate: bool = True,
     ) -> IngestionResult:
         return self._ingest_path(
             path,
             source=None,
             declared_mime_type=declared_mime_type,
             source_name=source_name,
+            deduplicate=deduplicate,
         )
 
     def ingest_url(
@@ -74,6 +95,7 @@ class IngestionService:
         *,
         filename: str | None = None,
         declared_mime_type: str | None = None,
+        deduplicate: bool = True,
     ) -> IngestionResult:
         resource = self.fetcher.fetch(url, filename=filename)
         try:
@@ -82,6 +104,7 @@ class IngestionService:
                 source=resource.final_url,
                 declared_mime_type=declared_mime_type or resource.content_type,
                 source_name=filename or resource.filename,
+                deduplicate=deduplicate,
             )
         finally:
             resource.path.unlink(missing_ok=True)
@@ -93,6 +116,7 @@ class IngestionService:
         source: str | None,
         declared_mime_type: str | None,
         source_name: str | None,
+        deduplicate: bool = True,
     ) -> IngestionResult:
         validated = self.validator.validate(
             path,
@@ -100,7 +124,7 @@ class IngestionService:
             source_name=source_name,
         )
         digest = sha256_file(validated.path)
-        existing = self.registry.get_by_hash(digest)
+        existing = self.registry.get_by_hash(digest) if deduplicate else None
         if existing is not None:
             return self._duplicate_result(existing)
 
@@ -124,7 +148,7 @@ class IngestionService:
             page_count=loader.page_count,
             created_at=datetime.now(UTC),
         )
-        if not self.registry.add(record):
+        if not self.registry.add(record) and deduplicate:
             raced = self.registry.get_by_hash(digest)
             if raced is None:  # pragma: no cover - extremely unlikely id collision
                 raise IngestionError("Document registry rejected the record for an unknown reason.")
