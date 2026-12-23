@@ -14,6 +14,8 @@ from pathlib import Path
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from hybrid_rag.yaml_settings import load_settings_section
+
 
 class IngestionSettings(BaseSettings):
     """Tunable limits and heuristics for the ingestion pipeline."""
@@ -63,3 +65,15 @@ class IngestionSettings(BaseSettings):
     url_max_redirects: int = Field(default=5, ge=0, le=10)
     allow_private_urls: bool = False
     url_user_agent: str = "hybrid-rag-ingest/0.1"
+
+    @classmethod
+    def from_yaml(cls, path: str | Path) -> IngestionSettings:
+        """Load ingestion settings from ``path``; the file must exist."""
+
+        return load_settings_section(cls, "ingestion", path)
+
+
+def load_ingestion_settings(path: str | Path | None = None) -> IngestionSettings:
+    """Load ingestion settings from ``config.yaml`` or model defaults."""
+
+    return load_settings_section(IngestionSettings, "ingestion", path)

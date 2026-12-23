@@ -80,10 +80,15 @@ def build_payload(
     tags: Sequence[str] = (),
     created_at: datetime,
 ) -> dict[str, Any]:
-    """Build the Qdrant payload for one chunk."""
+    """Build the Qdrant payload for one chunk.
+
+    The required Module 3 fields come first.  Module 2 metadata that is
+    needed by later modules is added when present: ``source`` for citation
+    filenames, and ``chunk_role``/``parent_id`` for parent-child expansion.
+    """
 
     created_utc = _as_utc(created_at)
-    return {
+    payload: dict[str, Any] = {
         "doc_id": chunk.doc_id,
         "doc_title": chunk.doc_title,
         "page_start": chunk.page_start,
@@ -94,6 +99,19 @@ def build_payload(
         "created_at": created_utc.isoformat(),
         "chunk_index": chunk.chunk_index,
     }
+
+    source = chunk.metadata.get("source")
+    if isinstance(source, str) and source.strip():
+        payload["source"] = source
+    role = chunk.metadata.get("chunk_role")
+    if role in ("chunk", "parent", "child"):
+        payload["chunk_role"] = role
+    if chunk.parent_id:
+        payload["parent_id"] = chunk.parent_id
+    parent_index = chunk.metadata.get("parent_chunk_index")
+    if isinstance(parent_index, int) and not isinstance(parent_index, bool):
+        payload["parent_chunk_index"] = parent_index
+    return payload
 
 
 def build_vector_point(

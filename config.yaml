@@ -1,6 +1,8 @@
 # Hybrid RAG configuration.
 # Chunking settings are read by Module 2; embedding and indexing settings are
-# read by Module 3. Environment variables override values in this file.
+# read by Module 3; query settings by Module 4; retrieval by Module 5; reranking
+# by Module 6; context assembly by Module 7; generation by Module 8; API serving
+# by Module 9. Environment variables override values in this file.
 
 chunking:
   # Target size of a retrieval chunk and overlap between neighbouring chunks.
@@ -51,3 +53,127 @@ indexing:
   # durable default; configure its DSN through HYBRID_RAG_INDEX_POSTGRES_DSN
   # or the .env file rather than committing credentials here.
   state_backend: postgres
+
+query:
+  # Normalization caps query length and detects language with langdetect.
+  max_query_chars: 2000
+  language_detection_enabled: true
+  default_language: en
+
+  # Conversation-aware rewriting uses a lightweight OpenAI-compatible chat
+  # model. Leave llm_base_url unset to disable LLM calls; keep the API key in
+  # HYBRID_RAG_QUERY_LLM_API_KEY or .env.
+  rewrite_enabled: true
+  max_history_messages: 6
+  llm_base_url: null
+  llm_model: gpt-4o-mini
+  llm_timeout_seconds: 20
+  llm_temperature: 0.0
+  rewrite_max_tokens: 128
+
+  # Optional expansion: "off", "multi_query" (2-3 paraphrases + RRF) or "hyde".
+  expansion_mode: "off"
+  num_paraphrases: 3
+  expansion_temperature: 0.3
+  expansion_max_tokens: 256
+  rrf_k: 60
+
+  # Filter inference and dense-vs-sparse query-type heuristics.
+  infer_filters: true
+  long_query_words: 12
+
+retrieval:
+  # Dense and sparse branches each retrieve top-50 with identical filters.
+  dense_top_k: 50
+  sparse_top_k: 50
+
+  # "rrf" uses Qdrant server-side FusionQuery.RRF (k=60) when possible;
+  # "weighted_rrf", "dense_only" and "bm25_only" use the Python path.
+  fusion_method: rrf
+  rrf_k: 60
+  fusion_top_n: 30
+  dense_weight: 0.6
+  sparse_weight: 0.4
+  server_side_fusion: true
+
+  # Drop near-identical chunks and optionally diversify with MMR.
+  deduplicate: true
+  dedup_overlap_threshold: 0.8
+  mmr_enabled: false
+  mmr_lambda: 0.7
+
+reranking:
+  # Cross-encoder re-ranks the fused top 30 and keeps the top 5-8.
+  enabled: true
+  candidate_limit: 30
+  top_k: 6
+
+  # "auto" uses CUDA when available; BGE on GPU, MiniLM on CPU.
+  device: auto
+  gpu_model_name: BAAI/bge-reranker-base
+  cpu_model_name: cross-encoder/ms-marco-MiniLM-L-6-v2
+  truncate_tokens: 512
+  batch_size: 16
+
+  # Best rerank score below this marks the result low-confidence.
+  score_threshold: 0.0
+  warm_up_on_start: true
+  max_workers: 1
+
+context:
+  # Budget is enforced greedily over the ordered passages.
+  token_budget: 3000
+
+  # "relevance" keeps ranked order; "document_page" groups by doc and page.
+  order_mode: relevance
+
+  # Replace child chunks with unique parent sections when parent_id is present.
+  use_parent_child: true
+  snippet_chars: 160
+
+generation:
+  # OpenAI-compatible chat completions endpoint. Point this at a local or hosted
+  # provider; keep the API key in HYBRID_RAG_GENERATION_LLM_API_KEY or .env.
+  llm_base_url: null
+  primary_model: gpt-4o-mini
+  fallback_model: gpt-4.1-mini
+
+  # Low temperature for grounded answers (must stay within 0-0.2).
+  temperature: 0.1
+  max_tokens: 700
+  max_history_turns: 3
+
+  # Optional passage relevance gate; unset relies on reranker low_confidence.
+  min_relevance_score: null
+  closest_sources_limit: 3
+
+  # Retry timeouts/429/5xx with exponential backoff, then try fallback_model.
+  timeout_seconds: 30.0
+  max_retries: 2
+  retry_base_delay: 0.5
+  retry_max_delay: 8.0
+
+api:
+  # FastAPI/Uvicorn serving. API keys are optional; when api_keys is empty
+  # authentication is disabled. Prefer HYBRID_RAG_API_KEYS in the environment
+  # or .env rather than committing keys here.
+  host: 0.0.0.0
+  port: 8000
+  log_level: info
+  docs_enabled: true
+
+  # Uploaded files are streamed to this directory and removed after ingestion.
+  upload_dir: data/uploads
+  max_upload_size_bytes: null
+
+  api_keys: []
+  rate_limit_enabled: true
+  rate_limit_requests: 60
+  rate_limit_window_seconds: 60.0
+
+  cors_origins:
+    - http://localhost:3000
+    - http://localhost:5173
+  cors_allow_credentials: true
+  cors_allow_methods: ["*"]
+  cors_allow_headers: ["*"]

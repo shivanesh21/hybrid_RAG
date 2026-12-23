@@ -43,7 +43,8 @@ def test_payload_contains_exact_required_fields() -> None:
         created_at=created,
     )
 
-    assert tuple(payload) == PAYLOAD_FIELDS
+    assert tuple(payload)[: len(PAYLOAD_FIELDS)] == PAYLOAD_FIELDS
+    assert payload["source"] == "manual.pdf"
     assert payload["doc_id"] == "doc_abc"
     assert payload["doc_title"] == "Hybrid Retrieval"
     assert payload["page_start"] == 2

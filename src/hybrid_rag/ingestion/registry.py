@@ -44,8 +44,14 @@ class DocumentRecord:
 class DocumentRegistry(Protocol):
     def get_by_hash(self, sha256: str) -> DocumentRecord | None: ...
 
+    def get(self, doc_id: str) -> DocumentRecord | None: ...
+
+    def list(self) -> list[DocumentRecord]: ...
+
     def add(self, record: DocumentRecord) -> bool:
         """Insert a record, returning ``False`` if its hash already exists."""
+
+    def delete(self, doc_id: str) -> bool: ...
 
     def close(self) -> None: ...
 
@@ -61,12 +67,32 @@ class InMemoryDocumentRegistry:
         with self._lock:
             return self._records.get(sha256)
 
+    def get(self, doc_id: str) -> DocumentRecord | None:
+        with self._lock:
+            for record in self._records.values():
+                if record.doc_id == doc_id:
+                    return record
+            return None
+
+    def list(self) -> list[DocumentRecord]:
+        with self._lock:
+            records = list(self._records.values())
+        return sorted(records, key=lambda record: (record.created_at, record.doc_id), reverse=True)
+
     def add(self, record: DocumentRecord) -> bool:
         with self._lock:
             if record.sha256 in self._records:
                 return False
             self._records[record.sha256] = record
             return True
+
+    def delete(self, doc_id: str) -> bool:
+        with self._lock:
+            for sha256, record in list(self._records.items()):
+                if record.doc_id == doc_id:
+                    del self._records[sha256]
+                    return True
+            return False
 
     def close(self) -> None:
         with self._lock:
@@ -112,17 +138,30 @@ class SQLiteDocumentRegistry:
                 """,
                 (sha256,),
             ).fetchone()
-        if row is None:
-            return None
-        return DocumentRecord(
-            doc_id=row[0],
-            sha256=row[1],
-            source=row[2],
-            mime_type=row[3],
-            size_bytes=row[4],
-            page_count=row[5],
-            created_at=datetime.fromisoformat(row[6]),
-        )
+        return _record_from_row(row) if row is not None else None
+
+    def get(self, doc_id: str) -> DocumentRecord | None:
+        with self._lock:
+            row = self._connection.execute(
+                """
+                SELECT doc_id, sha256, source, mime_type, size_bytes, page_count, created_at
+                FROM documents
+                WHERE doc_id = ?
+                """,
+                (doc_id,),
+            ).fetchone()
+        return _record_from_row(row) if row is not None else None
+
+    def list(self) -> list[DocumentRecord]:
+        with self._lock:
+            rows = self._connection.execute(
+                """
+                SELECT doc_id, sha256, source, mime_type, size_bytes, page_count, created_at
+                FROM documents
+                ORDER BY created_at DESC, doc_id ASC
+                """
+            ).fetchall()
+        return [_record_from_row(row) for row in rows]
 
     def add(self, record: DocumentRecord) -> bool:
         created_at = record.created_at
@@ -150,6 +189,14 @@ class SQLiteDocumentRegistry:
                 return False
         return True
 
+    def delete(self, doc_id: str) -> bool:
+        with self._lock, self._connection:
+            cursor = self._connection.execute(
+                "DELETE FROM documents WHERE doc_id = ?",
+                (doc_id,),
+            )
+        return cursor.rowcount > 0
+
     def close(self) -> None:
         with self._lock:
             self._connection.close()
@@ -159,3 +206,15 @@ class SQLiteDocumentRegistry:
 
     def __exit__(self, *_: object) -> None:
         self.close()
+
+
+def _record_from_row(row: tuple[object, ...]) -> DocumentRecord:
+    return DocumentRecord(
+        doc_id=str(row[0]),
+        sha256=str(row[1]),
+        source=str(row[2]),
+        mime_type=str(row[3]),
+        size_bytes=int(row[4]),  # type: ignore[call-overload]
+        page_count=int(row[5]),  # type: ignore[call-overload]
+        created_at=datetime.fromisoformat(str(row[6])),
+    )

@@ -99,22 +99,42 @@ class IndexingService:
         doc_title: str | None = None,
         tags: Sequence[str] = (),
         deduplicate: bool = False,
+        source_name: str | None = None,
+        source_label: str | None = None,
+        job_id: str | None = None,
     ) -> IndexOutcome:
         """Parse, chunk, embed and index one local file or URL.
 
         ``deduplicate=False`` (the default) lets the same content be parsed
         again so an existing document can be re-indexed after chunking or model
         changes.  Index-level idempotency is handled through chunk point IDs.
+
+        ``job_id`` resumes an already queued job (as created by the upload API
+        before background ingestion starts).  ``source_name`` and
+        ``source_label`` let uploads validate and record the original filename
+        instead of the temporary file path.
         """
 
-        job = self.jobs.create_job(source=str(source))
+        job = self._resolve_job(
+            job_id,
+            source=str(source_label or source),
+        )
         try:
             job = self.jobs.transition(job.job_id, JobState.PARSING)
-            result = self.ingestion.ingest(
-                source,
-                declared_mime_type=declared_mime_type,
-                deduplicate=deduplicate,
-            )
+            if source_name is not None or source_label is not None:
+                result = self.ingestion.ingest(
+                    source,
+                    declared_mime_type=declared_mime_type,
+                    deduplicate=deduplicate,
+                    source_name=source_name,
+                    source_label=source_label,
+                )
+            else:
+                result = self.ingestion.ingest(
+                    source,
+                    declared_mime_type=declared_mime_type,
+                    deduplicate=deduplicate,
+                )
             job = self.jobs.update_job(
                 job.job_id,
                 doc_id=result.document.doc_id,
@@ -134,6 +154,14 @@ class IndexingService:
         except Exception as exc:
             self._fail_job(job, exc)
             raise
+
+    def _resolve_job(self, job_id: str | None, *, source: str) -> Job:
+        if job_id is None:
+            return self.jobs.create_job(source=source)
+        job = self.jobs.get_job(job_id)
+        if job.state is not JobState.QUEUED:
+            raise IndexingError(f"Job {job_id} is {job.state.value}; expected a queued job.")
+        return job
 
     def index_result(
         self,

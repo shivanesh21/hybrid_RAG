@@ -53,12 +53,18 @@ class IngestionService:
         *,
         declared_mime_type: str | None = None,
         deduplicate: bool = True,
+        source_name: str | None = None,
+        source_label: str | None = None,
     ) -> IngestionResult:
         """Ingest a path or URL, detected from the string prefix.
 
         ``deduplicate=False`` allows the content to be parsed again even when
         the registry already contains its SHA-256.  The indexing pipeline uses
         this so it can detect changed content itself and re-embed a document.
+
+        ``source_name`` overrides the filename used for extension/MIME
+        validation, and ``source_label`` records a caller-facing source (for
+        example the original filename of an uploaded temporary file).
         """
 
         if isinstance(source, str) and _URL_RE.match(source):
@@ -71,6 +77,8 @@ class IngestionService:
             source,
             declared_mime_type=declared_mime_type,
             deduplicate=deduplicate,
+            source_name=source_name,
+            source_label=source_label,
         )
 
     def ingest_path(
@@ -80,10 +88,11 @@ class IngestionService:
         declared_mime_type: str | None = None,
         source_name: str | None = None,
         deduplicate: bool = True,
+        source_label: str | None = None,
     ) -> IngestionResult:
         return self._ingest_path(
             path,
-            source=None,
+            source=source_label,
             declared_mime_type=declared_mime_type,
             source_name=source_name,
             deduplicate=deduplicate,

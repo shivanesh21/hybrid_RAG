@@ -71,7 +71,7 @@ class IndexOutcome(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    status: Literal["indexed", "reindexed", "skipped"]
+    status: Literal["indexed", "reindexed"]
     job: Job
     doc_id: str
     sha256: str

@@ -89,6 +89,13 @@ class JobTracker(Protocol):
 
     def get_job(self, job_id: str) -> Job: ...
 
+    def list_jobs(
+        self,
+        *,
+        doc_id: str | None = None,
+        limit: int | None = None,
+    ) -> list[Job]: ...
+
 
 @runtime_checkable
 class DocumentStateStore(Protocol):
@@ -166,6 +173,19 @@ class InMemoryJobTracker:
     def get_job(self, job_id: str) -> Job:
         with self._lock:
             return self._get_locked(job_id).model_copy(deep=True)
+
+    def list_jobs(
+        self,
+        *,
+        doc_id: str | None = None,
+        limit: int | None = None,
+    ) -> list[Job]:
+        with self._lock:
+            jobs = [job for job in self._jobs.values() if doc_id is None or job.doc_id == doc_id]
+        jobs.sort(key=lambda job: (job.created_at, job.job_id), reverse=True)
+        if limit is not None:
+            jobs = jobs[: max(0, limit)]
+        return [job.model_copy(deep=True) for job in jobs]
 
     def _get_locked(self, job_id: str) -> Job:
         job = self._jobs.get(job_id)
@@ -383,6 +403,26 @@ class PostgresJobTracker:
         if row is None:
             raise JobNotFoundError(f"Job not found: {job_id}")
         return _row_to_job(row)
+
+    def list_jobs(
+        self,
+        *,
+        doc_id: str | None = None,
+        limit: int | None = None,
+    ) -> list[Job]:
+        query = f"SELECT {_JOB_COLUMNS} FROM indexing_jobs"
+        params: list[Any] = []
+        if doc_id is not None:
+            query += " WHERE doc_id = %s"
+            params.append(doc_id)
+        query += " ORDER BY created_at DESC, job_id DESC"
+        if limit is not None:
+            query += " LIMIT %s"
+            params.append(max(0, limit))
+        with self._connect() as conn, conn.cursor() as cur:
+            cur.execute(query, tuple(params))
+            rows = cur.fetchall()
+        return [_row_to_job(row) for row in rows]
 
     def close(self) -> None:
         return None
